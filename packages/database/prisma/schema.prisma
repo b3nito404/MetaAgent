@@ -1,0 +1,165 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Plan {
+  FREE
+  STARTER
+  PRO
+  AGENCY
+  ENTERPRISE
+}
+
+enum MemberRole {
+  OWNER
+  EDITOR
+  VIEWER
+  TESTER
+}
+
+enum WorkflowStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum ExecutionStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  CANCELED
+  PAST_DUE
+}
+
+model User {
+  id               String    @id @default(cuid())
+  email            String    @unique
+  name             String?
+  plan             Plan      @default(FREE)
+  creditsRemaining Int       @default(100)
+  stripeCustomerId String?   @unique
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  memberships          OrganizationMember[]
+  ownedWorkflows        Workflow[]      @relation("WorkflowOwner")
+  integrations          Integration[]
+  marketplacePurchases  Subscription[] @relation("Buyer")
+}
+
+model Organization {
+  id                   String   @id @default(cuid())
+  name                 String
+  plan                 Plan     @default(FREE)
+  stripeSubscriptionId String?  @unique
+  createdAt            DateTime @default(now())
+
+  members   OrganizationMember[]
+  workflows Workflow[]
+}
+
+model OrganizationMember {
+  id             String       @id @default(cuid())
+  role           MemberRole   @default(EDITOR)
+  user           User         @relation(fields: [userId], references: [id])
+  userId         String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  organizationId String
+
+  @@unique([userId, organizationId])
+}
+
+model Workflow {
+  id             String          @id @default(cuid())
+  name           String
+  description    String?
+  config         Json
+  status         WorkflowStatus  @default(DRAFT)
+  version        Int             @default(1)
+
+  owner          User            @relation("WorkflowOwner", fields: [ownerId], references: [id])
+  ownerId        String
+  organization   Organization?   @relation(fields: [organizationId], references: [id])
+  organizationId String?
+
+  executions          Execution[]
+  marketplaceListing  MarketplaceListing?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Execution {
+  id          String          @id @default(cuid())
+  workflow    Workflow        @relation(fields: [workflowId], references: [id])
+  workflowId  String
+  status      ExecutionStatus @default(PENDING)
+  logs        Json?
+  costCents   Int             @default(0)
+  durationMs  Int?
+  triggeredAt DateTime        @default(now())
+}
+
+model Integration {
+  id                  String   @id @default(cuid())
+  serviceName         String
+  oauthTokenEncrypted String
+  scopes              String[]
+  user                User     @relation(fields: [userId], references: [id])
+  userId              String
+  createdAt           DateTime @default(now())
+
+  @@unique([userId, serviceName])
+}
+
+model MarketplaceListing {
+  id          String    @id @default(cuid())
+  workflow    Workflow  @relation(fields: [workflowId], references: [id])
+  workflowId  String    @unique
+  title       String
+  description String
+  category    String
+  priceCents  Int
+  reviewAvg   Float     @default(0)
+  salesCount  Int       @default(0)
+  publishedAt DateTime?
+
+  subscriptions Subscription[]
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  listing              MarketplaceListing @relation(fields: [listingId], references: [id])
+  listingId            String
+  buyer                User               @relation("Buyer", fields: [buyerId], references: [id])
+  buyerId              String
+  status               SubscriptionStatus @default(TRIALING)
+  stripeSubscriptionId String?            @unique
+  nextBilling          DateTime?
+  createdAt            DateTime           @default(now())
+
+  payments Payment[]
+}
+
+model Payment {
+  id                 String       @id @default(cuid())
+  subscription       Subscription @relation(fields: [subscriptionId], references: [id])
+  subscriptionId     String
+  amountCents        Int
+  commissionCents    Int
+  creatorPayoutCents Int
+  stripeChargeId     String?      @unique
+  createdAt          DateTime     @default(now())
+}
